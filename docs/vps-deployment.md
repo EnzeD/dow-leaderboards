@@ -21,6 +21,18 @@ curl -fsS http://127.0.0.1:13002/favicon.ico -o /dev/null
 
 Use a distinct image tag for each release and retain the previous image for rollback. While rehearsing, the candidate is accessible through the VPS loopback or the Docker proxy network. Use the canonical hostname for production OAuth and Stripe URL checks.
 
+## Scheduled database jobs
+
+pg_cron is installed but cannot run jobs on the VPS database: it connects to `localhost` over TCP, which `pg_hba.conf` rejects. Schedule SQL-only jobs from the `ubuntu` crontab through the database socket instead.
+
+The unofficial custom ladder (`supabase/migrations/0057_custom_ladder.sql`) is refreshed every hour at minute 20, after new custom games arrive from the daily crawl:
+
+```sh
+20 * * * * docker exec -u 0 dow-migration-stage-db psql -X -qAt -h /tmp -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -c "select now()::timestamp(0), public.refresh_custom_ladder()" >> /opt/dow-leaderboards-web/custom-ladder-refresh.log 2>&1
+```
+
+Each run appends the time and the number of ranked players to the log.
+
 ## Switch the frontend
 
 1. Check the candidate through Caddy with a local domain override before changing public DNS. Verify the leaderboard, search, stats, replay downloads and uploads, Auth0 sign-in and sign-out, tournament management, Stripe signature validation and Pro account flows, and both owner and non-owner access to `/admin`. Check the last successful runs of the VPS data timers.
