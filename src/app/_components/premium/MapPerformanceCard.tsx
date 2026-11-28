@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import { useAdvancedStats } from "./AdvancedStatsPanel";
 import { getMapImage, getMapName } from "@/lib/mapMetadata";
+import { MAX_ROSTER_ALLIES, MAX_ROSTER_OPPONENTS } from "@/lib/match-roster";
 import { raceIdToFaction } from "@/lib/race-utils";
 import chaosIcon from "../../../../assets/factions/chaos.png";
 import darkEldarIcon from "../../../../assets/factions/darkeldar.png";
@@ -463,7 +464,7 @@ export default function MapPerformanceCard({
     const myPlayer = match.players.find((player) => player.profileId === profileIdStr);
     const myTeam = typeof match.teamId === "number" ? match.teamId : myPlayer?.teamId;
     const allies = (match.players || []).filter((player) => typeof player.teamId === "number" && player.teamId === myTeam && player.profileId !== profileIdStr);
-    const opponents = (match.players || []).filter((player) => typeof player.teamId === "number" && player.teamId !== myTeam);
+    const opponents = (match.players || []).filter((player) => typeof player.teamId === "number" && player.teamId !== myTeam && player.profileId !== profileIdStr);
 
     const outcomeColor = match.outcome === "Win"
       ? "text-green-400"
@@ -485,8 +486,8 @@ export default function MapPerformanceCard({
     const mapImagePath = getMapImage(match.mapIdentifier);
     const hasRoster = allies.length > 0 || opponents.length > 0;
     const displaySelfAlias = myPlayer?.alias || profileIdStr;
-    const teamExtraCount = Math.max(0, allies.length - 2);
-    const opponentExtraCount = Math.max(0, opponents.length - 3);
+    const teamExtraCount = Math.max(0, allies.length - MAX_ROSTER_ALLIES);
+    const opponentExtraCount = Math.max(0, opponents.length - MAX_ROSTER_OPPONENTS);
     const selfRating = typeof match.newRating === "number"
       ? match.newRating
       : (typeof match.oldRating === "number" ? match.oldRating : undefined);
@@ -499,7 +500,7 @@ export default function MapPerformanceCard({
         rating: isAutomatch ? selfRating : undefined,
         onClick: getPlayerClickHandler(displaySelfAlias, profileIdStr),
       },
-      ...allies.slice(0, 2).map((player, index) => {
+      ...allies.slice(0, MAX_ROSTER_ALLIES).map((player, index) => {
         const label = player.alias || player.profileId || `Ally ${index + 1}`;
         const faction = raceIdToFaction(player.raceId);
         const playerRating = typeof player.newRating === "number"
@@ -515,7 +516,7 @@ export default function MapPerformanceCard({
       }),
     ];
 
-    const opponentEntries: RosterEntry[] = opponents.slice(0, 3).map((player, index) => {
+    const opponentEntries: RosterEntry[] = opponents.slice(0, MAX_ROSTER_OPPONENTS).map((player, index) => {
       const label = player.alias || player.profileId || `Opponent ${index + 1}`;
       const faction = raceIdToFaction(player.raceId);
       const playerRating = typeof player.newRating === "number"

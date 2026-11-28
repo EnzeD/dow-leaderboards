@@ -14,6 +14,7 @@ import AutocompleteSearch from "@/components/AutocompleteSearch";
 import { LadderRow, Leaderboard } from "@/lib/relic";
 import { PlayerSearchResult, supabase } from "@/lib/supabase";
 import { getMapName, getMapImage } from "@/lib/mapMetadata";
+import { MAX_ROSTER_ALLIES, MAX_ROSTER_OPPONENTS } from "@/lib/match-roster";
 import { getLevelFromXP } from "@/lib/xp-levels";
 import { cachedFetch, clearAllCache } from "@/lib/cached-fetch";
 import { useAccount } from "@/app/_components/AccountProvider";
@@ -3276,9 +3277,12 @@ export default function HomeClient({ initialTournament }: HomeClientProps) {
                                     <>
                                       <div className="grid gap-2">
                                         {visibleMatches.map((m: any, mi: number) => {
-                                          const myTeam = m.teamId;
+                                          const mePlayer = (m.players || []).find((p: any) => p.profileId === result.profileId);
+                                          // Fall back to the player's own entry when the match lacks a teamId,
+                                          // otherwise everyone (including self) lands under Opponents.
+                                          const myTeam = typeof m.teamId === 'number' ? m.teamId : mePlayer?.teamId;
                                           const allies = (m.players || []).filter((p: any) => p.teamId === myTeam && p.profileId !== result.profileId);
-                                          const opps = (m.players || []).filter((p: any) => p.teamId !== myTeam);
+                                          const opps = (m.players || []).filter((p: any) => p.teamId !== myTeam && p.profileId !== result.profileId);
                                           const outcomeColor = m.outcome === 'Win' ? 'text-green-400' : m.outcome === 'Loss' ? 'text-red-400' : 'text-neutral-300';
                                           const diffColor = (m.ratingDiff ?? 0) > 0 ? 'text-green-400' : (m.ratingDiff ?? 0) < 0 ? 'text-red-400' : 'text-neutral-400';
                                           const matchType = formatMatchTypeLabel(m.matchTypeId);
@@ -3286,7 +3290,6 @@ export default function HomeClient({ initialTournament }: HomeClientProps) {
                                           const start = m.startTime ? new Date(m.startTime * 1000) : undefined;
                                           const duration = typeof m.durationSec === 'number' ? m.durationSec : undefined;
                                           const durStr = duration !== undefined ? `${Math.floor(duration / 60)}m${duration % 60 ? ' ' + (duration % 60) + 's' : ''}` : '';
-                                          const mePlayer = (m.players || []).find((p: any) => p.profileId === result.profileId);
                                           const myFaction = raceIdToFaction(m.raceId ?? mePlayer?.raceId);
                                           const rawMapIdCandidate = [m.mapName, m.mapname, m.mapId, m.mapid]
                                             .find((value) => {
@@ -3305,8 +3308,8 @@ export default function HomeClient({ initialTournament }: HomeClientProps) {
                                           const mapImagePath = getMapImage(normalizedMapId);
                                           const hasRoster = allies.length > 0 || opps.length > 0;
                                           const displaySelfAlias = mePlayer?.alias || result.playerName || String(result.profileId);
-                                          const teamExtraCount = Math.max(0, allies.length - 2);
-                                          const opponentExtraCount = Math.max(0, opps.length - 3);
+                                          const teamExtraCount = Math.max(0, allies.length - MAX_ROSTER_ALLIES);
+                                          const opponentExtraCount = Math.max(0, opps.length - MAX_ROSTER_OPPONENTS);
                                           const selfRating = typeof m.newRating === 'number' ? m.newRating : (typeof m.oldRating === 'number' ? m.oldRating : undefined);
 
                                           const teamEntries: RosterEntry[] = [
@@ -3319,7 +3322,7 @@ export default function HomeClient({ initialTournament }: HomeClientProps) {
                                               profileId: String(result.profileId),
                                               isSelf: true,
                                             },
-                                            ...allies.slice(0, 2).map((p: any, index: number) => {
+                                            ...allies.slice(0, MAX_ROSTER_ALLIES).map((p: any, index: number) => {
                                               const label = p.alias || String(p.profileId);
                                               const faction = raceIdToFaction(p.raceId);
                                               const playerRating = typeof p?.newRating === 'number' ? p.newRating : (typeof p?.oldRating === 'number' ? p.oldRating : undefined);
@@ -3334,7 +3337,7 @@ export default function HomeClient({ initialTournament }: HomeClientProps) {
                                             }),
                                           ];
 
-                                          const opponentEntries: RosterEntry[] = opps.slice(0, 3).map((p: any, index: number) => {
+                                          const opponentEntries: RosterEntry[] = opps.slice(0, MAX_ROSTER_OPPONENTS).map((p: any, index: number) => {
                                             const label = p.alias || String(p.profileId);
                                             const faction = raceIdToFaction(p.raceId);
                                             const playerRating = typeof p?.newRating === 'number' ? p.newRating : (typeof p?.oldRating === 'number' ? p.oldRating : undefined);
