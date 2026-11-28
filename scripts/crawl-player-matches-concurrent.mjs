@@ -299,7 +299,10 @@ function parseMatchPayload(data, sourceAlias) {
         old_rating: oldRating,
         new_rating: newRating,
         rating_delta: ratingDelta,
-        is_computer: isComputer
+        is_computer: isComputer,
+        // Relic's running record for this rating, as of this match.
+        wins: safeNumber(member?.wins),
+        losses: safeNumber(member?.losses)
       });
 
       const seenAt = completedAt ?? nowIso();

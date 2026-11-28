@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 
 function installFixtureFetch() {
   const writes = [];
+  const participants = [];
   const repair = process.env.XP_REFRESH_REPAIR_PROFILE_ID === "123";
   const profile = { profile_id: "123", steam_id64: "123", xp: repair ? 120 : 70 };
   let playersTimeout = repair;
@@ -19,7 +20,7 @@ function installFixtureFetch() {
         return Response.json({ matchHistoryStats: [{
           id: 987,
           matchtype_id: 1,
-          matchhistorymember: [{ profile_id: "123", race_id: 1 }],
+          matchhistorymember: [{ profile_id: "123", race_id: 1, wins: 41, losses: 7 }],
         }] });
       }
       throw new Error("Unexpected fixture Relic request");
@@ -42,6 +43,7 @@ function installFixtureFetch() {
       } else {
         writes.push(table);
       }
+      if (table === "match_participants") participants.push(...rows);
       if (table === "match_participants" && !repair) {
         return Response.json({ code: "42501", message: "permission denied" }, { status: 403 });
       }
@@ -59,7 +61,10 @@ function installFixtureFetch() {
     throw new Error("Unexpected fixture database request");
   };
 
-  process.on("exit", () => console.log("Fixture writes " + JSON.stringify(writes)));
+  process.on("exit", () => {
+    console.log("Fixture writes " + JSON.stringify(writes));
+    console.log("Fixture participants " + JSON.stringify(participants));
+  });
 }
 
 function runFixture(repair) {
@@ -81,7 +86,9 @@ function runFixture(repair) {
   assert.equal(result.status, 0, result.stderr);
   const trace = result.stdout.match(/^Fixture writes (.+)$/m);
   assert.ok(trace, result.stdout);
-  return { writes: JSON.parse(trace[1]), output: result.stdout };
+  const participants = result.stdout.match(/^Fixture participants (.+)$/m);
+  assert.ok(participants, result.stdout);
+  return { writes: JSON.parse(trace[1]), participants: JSON.parse(participants[1]), output: result.stdout };
 }
 
 test("repair refreshes unchanged XP, retries a statement timeout, and saves XP last", () => {
@@ -95,4 +102,11 @@ test("normal refresh preserves old XP when writing match history fails", () => {
   const { writes, output } = runFixture(false);
   assert.deepEqual(writes, ["match-players", "matches", "match_participants"]);
   assert.match(output, /Failed operations: 1\./);
+});
+
+test("match participants carry Relic's running wins and losses", () => {
+  const { participants } = runFixture(true);
+  assert.equal(participants.length, 1);
+  assert.equal(participants[0].wins, 41);
+  assert.equal(participants[0].losses, 7);
 });

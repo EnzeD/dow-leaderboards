@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 
 import { getPlayedMatchMembers } from '@/lib/relic-match-history';
+import { applyCustomLadderToStats } from '@/lib/custom-ladder';
 
 export const dynamic = 'force-dynamic';
 
@@ -63,6 +64,10 @@ export async function GET(request: NextRequest) {
                   }))
                 }
               };
+              result.personalStats.leaderboardStats = await applyCustomLadderToStats(
+                result.personalStats.leaderboardStats,
+                result.profileId,
+              );
 
               searchResults = [result];
             }

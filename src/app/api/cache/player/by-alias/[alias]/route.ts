@@ -2,6 +2,7 @@
 import { NextRequest } from "next/server";
 
 import { getPlayedMatchMembers } from "@/lib/relic-match-history";
+import { applyCustomLadderToStats } from "@/lib/custom-ladder";
 
 type RecentMatch = {
   matchId: number;
@@ -210,6 +211,9 @@ export async function GET(_req: NextRequest, ctx: { params: { alias: string } })
 
     // personal stats via steam id (if available)
     const personalStats = ident.steamId ? await fetchPersonalStats(ident.steamId) : undefined;
+    if (personalStats?.leaderboardStats) {
+      personalStats.leaderboardStats = await applyCustomLadderToStats(personalStats.leaderboardStats, ident.profileId);
+    }
     const recentMatches = await fetchRecentMatches(ident.profileId, 10);
 
     const timestamp = new Date().toISOString();

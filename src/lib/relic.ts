@@ -52,6 +52,9 @@ export type LadderRow = {
   rating: number; wins: number; losses: number; winrate: number; streak: number;
   country?: string; lastMatchDate?: Date; faction?: string; level?: number;
   rankDelta?: number | null; originalRank?: number; leaderboardId?: number;
+  // Custom ladder only: highest rating seen, and whether wins/losses are Relic's
+  // exact record (true) or counted from crawled games (false).
+  peakRating?: number; recordExact?: boolean;
 };
 
 export type Leaderboard = {
