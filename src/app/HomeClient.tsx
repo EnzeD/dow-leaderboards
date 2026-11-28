@@ -408,6 +408,10 @@ const raceIdToFaction = (raceId?: number): string => {
 
 // Leaderboards "Type" value for the unofficial custom-game ladder
 const CUSTOM_MATCH_TYPE = 'Custom';
+// Relic's team automatch ladders (2v2, 3v3, 4v4) have had no ranked players
+// since 2026 (team games are played in custom lobbies), so they are hidden from
+// the Type menu. Add them back here if Relic ranks them again.
+const VISIBLE_LADDER_MATCH_TYPES = ['1v1'];
 const TRACKED_RECORD_HINT = 'Counted from custom games tracked by dow-de.com; Relic\'s exact record appears after the player\'s next crawled game.';
 
 const formatMatchTypeLabel = (matchTypeId?: number): string => {
@@ -870,7 +874,7 @@ export default function HomeClient({ initialTournament }: HomeClientProps) {
   );
   const matchTypes = useMemo(() => {
     const matchTypeSet = new Set(leaderboards.map(lb => lb.matchType).filter(Boolean));
-    const ladderMatchTypes = ['1v1', '2v2', '3v3', '4v4'].filter(type => matchTypeSet.has(type));
+    const ladderMatchTypes = VISIBLE_LADDER_MATCH_TYPES.filter(type => matchTypeSet.has(type));
     // Only offer Custom once the real ladders are known, so it never becomes the
     // fallback selection while leaderboards are still loading.
     return ladderMatchTypes.length > 0
