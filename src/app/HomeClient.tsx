@@ -2,7 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element */
 
-import { useState, useEffect, useRef, useCallback, Fragment } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo, Fragment } from "react";
 import Link from "next/link";
 import SupportButton from "@/app/_components/SupportButton";
 import SupportTabKoFiButton from "@/app/_components/SupportTabKoFiButton";
@@ -39,6 +39,7 @@ import sistersIcon from "../../assets/factions/sister.png";
 import spaceMarineIcon from "../../assets/factions/spacemarine.png";
 import tauIcon from "../../assets/factions/tau.png";
 import type { StaticImageData } from 'next/image';
+import { CUSTOM_LADDER_ACTIVE_DAYS, CUSTOM_LADDER_MIN_GAMES } from "@/lib/custom-ladder-config";
 
 function AccountBadge({ avatarUrl }: { avatarUrl?: string | null }) {
   const [errored, setErrored] = useState(false);
@@ -404,6 +405,10 @@ const raceIdToFaction = (raceId?: number): string => {
   if (raceId === undefined || raceId === null || raceId < 0) return 'Unknown';
   return RACE_ID_TO_FACTION[raceId] || 'Unknown';
 };
+
+// Leaderboards "Type" value for the unofficial custom-game ladder
+const CUSTOM_MATCH_TYPE = 'Custom';
+const TRACKED_RECORD_HINT = 'Counted from custom games tracked by dow-de.com; Relic\'s exact record appears after the player\'s next crawled game.';
 
 const formatMatchTypeLabel = (matchTypeId?: number): string => {
   if (typeof matchTypeId !== 'number') return 'Custom';
@@ -849,6 +854,10 @@ export default function HomeClient({ initialTournament }: HomeClientProps) {
 
   // Check if we're in combined mode (only for All factions + 1v1)
   const isCombinedMode = selectedFaction === "All factions" && selectedMatchType === "1v1";
+  // Unofficial custom-game ladder built from crawled match history
+  const isCustomMode = selectedMatchType === CUSTOM_MATCH_TYPE;
+  // Both views load their own ranked list instead of a single Relic leaderboard
+  const isAggregateMode = isCombinedMode || isCustomMode;
 
   // Get unique factions and match types
   // Only show "All factions" for 1v1 match type
@@ -859,10 +868,16 @@ export default function HomeClient({ initialTournament }: HomeClientProps) {
         .filter(faction => faction && faction !== 'Unknown')
     )
   );
-  const matchTypeSet = new Set(leaderboards.map(lb => lb.matchType).filter(Boolean));
-  const matchTypeOrder = ['1v1', '2v2', '3v3', '4v4'];
-  const matchTypes = matchTypeOrder.filter(type => matchTypeSet.has(type));
-  const showFactionFilter = true;
+  const matchTypes = useMemo(() => {
+    const matchTypeSet = new Set(leaderboards.map(lb => lb.matchType).filter(Boolean));
+    const ladderMatchTypes = ['1v1', '2v2', '3v3', '4v4'].filter(type => matchTypeSet.has(type));
+    // Only offer Custom once the real ladders are known, so it never becomes the
+    // fallback selection while leaderboards are still loading.
+    return ladderMatchTypes.length > 0
+      ? [...ladderMatchTypes, CUSTOM_MATCH_TYPE]
+      : ladderMatchTypes;
+  }, [leaderboards]);
+  const showFactionFilter = !isCustomMode;
   const factions = selectedMatchType === "1v1"
     ? ["All factions", ...availableFactions]
     : availableFactions;
@@ -908,10 +923,10 @@ export default function HomeClient({ initialTournament }: HomeClientProps) {
   }, [matchTypes, selectedMatchType]);
 
   useEffect(() => {
-    if (!isCombinedMode) return;
+    if (!isAggregateMode) return;
     setLbExpanded(false);
     setCombinedLimit(200);
-  }, [combinedViewMode, isCombinedMode]);
+  }, [combinedViewMode, isAggregateMode, isCustomMode]);
 
   // Load leaderboards on mount
   useEffect(() => {
@@ -1054,6 +1069,11 @@ export default function HomeClient({ initialTournament }: HomeClientProps) {
   // Auto-switch faction when match type changes
   useEffect(() => {
     if (!selectedMatchType) return;
+    if (selectedMatchType === CUSTOM_MATCH_TYPE) {
+      // The custom ladder spans all factions; keep the URL free of a faction filter.
+      if (selectedFaction !== 'All factions') setSelectedFaction('All factions');
+      return;
+    }
     if (selectedMatchType === '1v1') {
       if (selectedFaction !== 'All factions' && !availableFactions.includes(selectedFaction)) {
         setSelectedFaction('All factions');
@@ -1082,42 +1102,50 @@ export default function HomeClient({ initialTournament }: HomeClientProps) {
 
   // Update selected ID when filters change OR when leaderboards first load
   useEffect(() => {
-    if (isCombinedMode) return;
+    if (isAggregateMode) return;
     if (filteredLeaderboards.length === 0) return;
     const newId = filteredLeaderboards[0].id;
     if (newId !== selectedId) {
       setSelectedId(newId);
     }
-  }, [filteredLeaderboards, selectedId, isCombinedMode]);
+  }, [filteredLeaderboards, selectedId, isAggregateMode]);
 
   // Load ladder when selection changes
   useEffect(() => {
-    if (isCombinedMode) {
+    let url: string;
+    if (isCustomMode) {
+      url = `/api/cache/custom-ladder/${combinedLimit}`;
+    } else if (isCombinedMode) {
       // Fetch combined 1v1 data (client-side cached)
-      setLoading(true);
       const base = combinedViewMode === 'all'
         ? '/api/cache/combined-1v1-multi'
         : '/api/cache/combined-1v1';
-      cachedFetch(`${base}/${combinedLimit}`) // 5min default cache
-        .then(r => r.json())
-        .then(data => {
-          setLadderData(data);
-          setLoading(false);
-        })
-        .catch(() => setLoading(false));
+      url = `${base}/${combinedLimit}`;
     } else {
       // Fetch single leaderboard data
       if (!selectedId) return;
-      setLoading(true);
-      cachedFetch(`/api/cache/leaderboard/${selectedId}`) // 5min default cache
-        .then(r => r.json())
-        .then(data => {
-          setLadderData(data);
-          setLoading(false);
-        })
-        .catch(() => setLoading(false));
+      url = `/api/cache/leaderboard/${selectedId}`;
     }
-  }, [selectedId, isCombinedMode, combinedLimit, combinedViewMode]);
+
+    // Ignore responses for a selection the user has already moved away from;
+    // otherwise a slow earlier request (e.g. the default 1v1 view on page load)
+    // can overwrite the ladder that is now selected.
+    let superseded = false;
+    setLoading(true);
+    cachedFetch(url) // 5min default cache
+      .then(r => r.json())
+      .then(data => {
+        if (superseded) return;
+        setLadderData(data);
+        setLoading(false);
+      })
+      .catch(() => {
+        if (!superseded) setLoading(false);
+      });
+    return () => {
+      superseded = true;
+    };
+  }, [selectedId, isCombinedMode, isCustomMode, combinedLimit, combinedViewMode]);
 
   const handleSort = (field: keyof LadderRow) => {
     if (sortField === field) {
@@ -1255,7 +1283,7 @@ export default function HomeClient({ initialTournament }: HomeClientProps) {
     // Try to expand once per search/filter combo
     if (lbExpanded) return;
 
-    if (isCombinedMode) {
+    if (isAggregateMode) {
       if (combinedLimit < 1000) {
         setCombinedLimit(1000);
         setLbExpanded(true);
@@ -1270,7 +1298,7 @@ export default function HomeClient({ initialTournament }: HomeClientProps) {
         })
         .catch(() => { });
     }
-  }, [search, ladderData, isCombinedMode, combinedLimit, selectedId, lbExpanded, combinedViewMode]);
+  }, [search, ladderData, isAggregateMode, combinedLimit, selectedId, lbExpanded, combinedViewMode]);
 
   // Reset expansion flag when filters change or user clears search
   useEffect(() => {
@@ -1281,7 +1309,7 @@ export default function HomeClient({ initialTournament }: HomeClientProps) {
   useEffect(() => {
     const q = search.trim();
     if (q) return;
-    if (isCombinedMode) {
+    if (isAggregateMode) {
       if (!lbExpanded) return;
       if (combinedLimit !== 200) setCombinedLimit(200);
       setLbExpanded(false);
@@ -1296,7 +1324,7 @@ export default function HomeClient({ initialTournament }: HomeClientProps) {
         setLbExpanded(false);
       }
     }
-  }, [search, isCombinedMode, combinedLimit, selectedId, lbExpanded, combinedViewMode]);
+  }, [search, isAggregateMode, combinedLimit, selectedId, lbExpanded, combinedViewMode]);
 
   // Search functionality
   const handlePlayerSearch = async (qOverride?: string, opts?: { pushHistory?: boolean }) => {
@@ -2064,18 +2092,43 @@ export default function HomeClient({ initialTournament }: HomeClientProps) {
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 w-full sm:w-auto justify-start sm:justify-end">
-                    <span className={getRankColor(s.rank)}>{s.rank > 0 ? `#${s.rank}` : '-'}</span>
+                    {s.customLadder ? (
+                      s.rank > 0 ? (
+                        <span className={getRankColor(s.rank)} title="Unofficial custom ladder rank">
+                          #{s.rank}{s.ranktotal ? <span className="text-neutral-500"> of {Number(s.ranktotal).toLocaleString()}</span> : null}
+                        </span>
+                      ) : (
+                        <span
+                          className="text-neutral-500"
+                          title={`Needs ${s.customLadder.minGames}+ tracked custom games and one in the last ${CUSTOM_LADDER_ACTIVE_DAYS} days`}
+                        >
+                          Unranked
+                        </span>
+                      )
+                    ) : (
+                      <span className={getRankColor(s.rank)}>{s.rank > 0 ? `#${s.rank}` : '-'}</span>
+                    )}
                     <span className="text-white">{s.rating} ELO</span>
-                    <span className="text-neutral-300">{s.wins}<span className="text-neutral-500">-</span>{s.losses}</span>
+                    {s.customLadder && typeof s.highestrating === 'number' && (
+                      <span className="text-neutral-400">peak {s.highestrating}</span>
+                    )}
+                    <span
+                      className="text-neutral-300"
+                      title={s.customLadder && !s.customLadder.recordExact ? TRACKED_RECORD_HINT : undefined}
+                    >
+                      {s.wins}<span className="text-neutral-500">-</span>{s.losses}
+                    </span>
                     <span className="text-neutral-200">{(() => {
                       const total = (s.wins ?? 0) + (s.losses ?? 0);
                       if (!total) return '0%';
                       const pct = Math.round((s.wins / total) * 1000) / 10;
                       return `${pct}%`;
                     })()}</span>
-                    <span className={`font-bold ${s.streak > 0 ? 'text-green-400' : s.streak < 0 ? 'text-red-400' : 'text-neutral-400'}`}>
-                      {s.streak > 0 ? `+${s.streak}` : s.streak}
-                    </span>
+                    {typeof s.streak === 'number' && (
+                      <span className={`font-bold ${s.streak > 0 ? 'text-green-400' : s.streak < 0 ? 'text-red-400' : 'text-neutral-400'}`}>
+                        {s.streak > 0 ? `+${s.streak}` : s.streak}
+                      </span>
+                    )}
                     {s.lastmatchdate && (
                       <span className="text-neutral-400" title={new Date(s.lastmatchdate * 1000).toISOString()}>
                         {formatLastMatch(new Date(s.lastmatchdate * 1000))}
@@ -2664,12 +2717,14 @@ export default function HomeClient({ initialTournament }: HomeClientProps) {
               </div>
 
               {/* Current Selection Info */}
-              {(selectedLeaderboard || isCombinedMode || selectedFaction === "All factions") && (
+              {(selectedLeaderboard || isAggregateMode || selectedFaction === "All factions") && (
                 <div className="mb-4 text-sm text-neutral-300 font-medium p-3 bg-neutral-900/40 rounded-md border border-neutral-700/30" style={{ backdropFilter: 'blur(5px)' }}>
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div className="min-w-0 space-y-1">
                       <div>
-                        Showing: {isCombinedMode
+                        Showing: {isCustomMode
+                          ? 'Custom games • Unofficial ladder'
+                          : isCombinedMode
                           ? `Combined 1v1 Rankings • ${combinedViewMode === 'all' ? 'All faction placements' : 'Best per player'}`
                           : (selectedFaction === "All factions" ? `All factions • ${selectedMatchType}` : `${selectedLeaderboard?.faction} • ${selectedLeaderboard?.matchType}`)}
                       </div>
@@ -2679,6 +2734,13 @@ export default function HomeClient({ initialTournament }: HomeClientProps) {
                           {ladderData.stale && (
                             <span className="ml-2 px-2 py-1 bg-yellow-600 text-yellow-100 rounded">Stale Data</span>
                           )}
+                        </div>
+                      )}
+                      {isCustomMode && (
+                        <div className="text-xs text-neutral-400">
+                          Relic does not publish a custom-game ladder, so this one is built from the custom games dow-de.com tracks.
+                          {' '}Ratings are the ones shown in game after each custom match. Players need {CUSTOM_LADDER_MIN_GAMES}+ tracked custom games and one in the last {CUSTOM_LADDER_ACTIVE_DAYS} days.
+                          {' '}Faction is the one played most. Updated hourly.
                         </div>
                       )}
                       {isCombinedMode && (
@@ -2741,9 +2803,9 @@ export default function HomeClient({ initialTournament }: HomeClientProps) {
                             { key: "rank", label: "Rank" },
                             { key: "rankDelta", label: "↑↓" },
                             { key: "playerName", label: "Alias" },
-                            ...(isCombinedMode ? [{ key: "faction", label: "Faction" }] : []),
+                            ...(isAggregateMode ? [{ key: "faction", label: isCustomMode ? "Main" : "Faction" }] : []),
                             { key: "rating", label: "ELO" },
-                            { key: "streak", label: "Streak" },
+                            isCustomMode ? { key: "peakRating", label: "Peak" } : { key: "streak", label: "Streak" },
                             { key: "wins", label: "Wins" },
                             { key: "losses", label: "Losses" },
                             { key: "winrate", label: "Ratio" },
@@ -2778,7 +2840,7 @@ export default function HomeClient({ initialTournament }: HomeClientProps) {
                                 <div className="h-5 bg-neutral-700 rounded animate-pulse" style={{ width: `${180 + (i * 17) % 100}px` }}></div>
                               </div>
                             </td>
-                            {isCombinedMode && (
+                            {isAggregateMode && (
                               <td className="px-4 py-3 border-r border-neutral-600/20">
                                 <div className="flex items-center gap-2">
                                   <div className="h-4 w-4 bg-neutral-700 rounded animate-pulse"></div>
@@ -2835,11 +2897,11 @@ export default function HomeClient({ initialTournament }: HomeClientProps) {
                             { key: "rank", label: "Rank" },
                             { key: "rankDelta", label: "↑↓" },
                             { key: "playerName", label: "Alias" },
-                            ...(isCombinedMode ? [
-                              { key: "faction", label: "Faction" }
+                            ...(isAggregateMode ? [
+                              { key: "faction", label: isCustomMode ? "Main" : "Faction" }
                             ] : []),
                             { key: "rating", label: "ELO" },
-                            { key: "streak", label: "Streak" },
+                            isCustomMode ? { key: "peakRating", label: "Peak" } : { key: "streak", label: "Streak" },
                             { key: "wins", label: "Wins" },
                             { key: "losses", label: "Losses" },
                             { key: "winrate", label: "Ratio" },
@@ -2897,7 +2959,7 @@ export default function HomeClient({ initialTournament }: HomeClientProps) {
                                   )}
                                 </div>
                               </td>
-                              {isCombinedMode && (
+                              {isAggregateMode && (
                                 <td className={`px-4 py-3 font-semibold border-r border-neutral-600/20 ${getFactionColor(row.faction || '')}`}>
                                   <div className="flex items-center gap-2 min-w-0">
                                     <FactionLogo faction={row.faction || undefined} size={18} />
@@ -2906,11 +2968,15 @@ export default function HomeClient({ initialTournament }: HomeClientProps) {
                                 </td>
                               )}
                               <td className="px-4 py-3 text-white font-bold border-r border-neutral-600/20">{row.rating}</td>
-                              <td className={`px-4 py-3 font-bold border-r border-neutral-600/20 ${row.streak > 0 ? "text-green-400" : row.streak < 0 ? "text-red-400" : "text-neutral-400"}`}>
-                                {row.streak > 0 ? `+${row.streak}` : row.streak}
-                              </td>
-                              <td className="px-4 py-3 text-green-400 font-semibold border-r border-neutral-600/20">{row.wins}</td>
-                              <td className="px-4 py-3 text-red-400 font-semibold border-r border-neutral-600/20">{row.losses}</td>
+                              {isCustomMode ? (
+                                <td className="px-4 py-3 text-neutral-300 font-semibold border-r border-neutral-600/20">{row.peakRating ?? '-'}</td>
+                              ) : (
+                                <td className={`px-4 py-3 font-bold border-r border-neutral-600/20 ${row.streak > 0 ? "text-green-400" : row.streak < 0 ? "text-red-400" : "text-neutral-400"}`}>
+                                  {row.streak > 0 ? `+${row.streak}` : row.streak}
+                                </td>
+                              )}
+                              <td className="px-4 py-3 text-green-400 font-semibold border-r border-neutral-600/20" title={row.recordExact === false ? TRACKED_RECORD_HINT : undefined}>{row.wins}</td>
+                              <td className="px-4 py-3 text-red-400 font-semibold border-r border-neutral-600/20" title={row.recordExact === false ? TRACKED_RECORD_HINT : undefined}>{row.losses}</td>
                               <td className="px-4 py-3 text-white font-semibold border-r border-neutral-600/20">{row.winrate}%</td>
                               <td className="px-4 py-3 text-neutral-300 text-xs font-medium">
                                 <span className="truncate">{formatLastMatch(row.lastMatchDate)}</span>
@@ -2957,7 +3023,7 @@ export default function HomeClient({ initialTournament }: HomeClientProps) {
                                   {row.level}
                                 </span>
                               )}
-                              {isCombinedMode && (
+                              {isAggregateMode && (
                                 <span className={`text-xs font-semibold ml-1 ${getFactionColor(row.faction || '')} inline-flex items-center gap-1`}>
                                   <FactionLogo faction={row.faction || undefined} size={14} />
                                   {row.faction ? row.faction.slice(0, 3) : 'Unk'}
@@ -2971,9 +3037,11 @@ export default function HomeClient({ initialTournament }: HomeClientProps) {
                               <span className="text-green-400 font-semibold">{row.wins}</span>
                               <span className="text-neutral-500">-</span>
                               <span className="text-red-400 font-semibold">{row.losses}</span>
-                              <span className={`font-bold ${row.streak > 0 ? "text-green-400" : row.streak < 0 ? "text-red-400" : "text-neutral-400"}`}>
-                                {row.streak > 0 ? `+${row.streak}` : row.streak}
-                              </span>
+                              {!isCustomMode && (
+                                <span className={`font-bold ${row.streak > 0 ? "text-green-400" : row.streak < 0 ? "text-red-400" : "text-neutral-400"}`}>
+                                  {row.streak > 0 ? `+${row.streak}` : row.streak}
+                                </span>
+                              )}
                             </div>
                           </div>
                         </div>
@@ -2984,7 +3052,7 @@ export default function HomeClient({ initialTournament }: HomeClientProps) {
               )}
 
               {/* Combined controls */}
-              {activeTab === 'leaderboards' && isCombinedMode && (
+              {activeTab === 'leaderboards' && isAggregateMode && (
                 <div className="mt-4 text-center">
                   {combinedLimit === 200 ? (
                     <button

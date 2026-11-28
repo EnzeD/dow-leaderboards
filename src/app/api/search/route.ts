@@ -2,6 +2,7 @@
 // This avoids scanning all leaderboards and derives profile_id and SteamID from the response.
 
 import { getPlayedMatchMembers } from '@/lib/relic-match-history';
+import { applyCustomLadderToStats } from '@/lib/custom-ladder';
 
 type RecentMatch = {
   matchId: number;
@@ -271,7 +272,13 @@ export async function POST(request: Request) {
             regionranktotal: Number(s.regionranktotal ?? 0) || undefined,
           }));
 
-          out = { ...out, personalStats: { profile, leaderboardStats } };
+          out = {
+            ...out,
+            personalStats: {
+              profile,
+              leaderboardStats: await applyCustomLadderToStats(leaderboardStats, r.profileId),
+            },
+          };
           await new Promise(res => setTimeout(res, 120));
         } catch (e) {
           console.warn('Failed to fetch personal stats for', r.profileId, e);
