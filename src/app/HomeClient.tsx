@@ -1112,40 +1112,39 @@ export default function HomeClient({ initialTournament }: HomeClientProps) {
 
   // Load ladder when selection changes
   useEffect(() => {
+    let url: string;
     if (isCustomMode) {
-      setLoading(true);
-      cachedFetch(`/api/cache/custom-ladder/${combinedLimit}`) // 5min default cache
-        .then(r => r.json())
-        .then(data => {
-          setLadderData(data);
-          setLoading(false);
-        })
-        .catch(() => setLoading(false));
+      url = `/api/cache/custom-ladder/${combinedLimit}`;
     } else if (isCombinedMode) {
       // Fetch combined 1v1 data (client-side cached)
-      setLoading(true);
       const base = combinedViewMode === 'all'
         ? '/api/cache/combined-1v1-multi'
         : '/api/cache/combined-1v1';
-      cachedFetch(`${base}/${combinedLimit}`) // 5min default cache
-        .then(r => r.json())
-        .then(data => {
-          setLadderData(data);
-          setLoading(false);
-        })
-        .catch(() => setLoading(false));
+      url = `${base}/${combinedLimit}`;
     } else {
       // Fetch single leaderboard data
       if (!selectedId) return;
-      setLoading(true);
-      cachedFetch(`/api/cache/leaderboard/${selectedId}`) // 5min default cache
-        .then(r => r.json())
-        .then(data => {
-          setLadderData(data);
-          setLoading(false);
-        })
-        .catch(() => setLoading(false));
+      url = `/api/cache/leaderboard/${selectedId}`;
     }
+
+    // Ignore responses for a selection the user has already moved away from;
+    // otherwise a slow earlier request (e.g. the default 1v1 view on page load)
+    // can overwrite the ladder that is now selected.
+    let superseded = false;
+    setLoading(true);
+    cachedFetch(url) // 5min default cache
+      .then(r => r.json())
+      .then(data => {
+        if (superseded) return;
+        setLadderData(data);
+        setLoading(false);
+      })
+      .catch(() => {
+        if (!superseded) setLoading(false);
+      });
+    return () => {
+      superseded = true;
+    };
   }, [selectedId, isCombinedMode, isCustomMode, combinedLimit, combinedViewMode]);
 
   const handleSort = (field: keyof LadderRow) => {
