@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { Auth0Client } from "@auth0/nextjs-auth0/server";
 
+const SESSION_DURATION_SECONDS = 365 * 24 * 60 * 60;
+
 const domain = process.env.AUTH0_DOMAIN;
 const clientId = process.env.AUTH0_CLIENT_ID;
 const clientSecret = process.env.AUTH0_CLIENT_SECRET;
@@ -29,6 +31,11 @@ export const auth0 = isConfigured
       clientSecret,
       appBaseUrl,
       authorizationParameters,
+      session: {
+        rolling: true,
+        inactivityDuration: SESSION_DURATION_SECONDS,
+        absoluteDuration: SESSION_DURATION_SECONDS,
+      },
     })
   : (new Proxy(
       {},

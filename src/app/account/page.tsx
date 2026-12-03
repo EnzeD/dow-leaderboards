@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth0 } from "@/lib/auth0";
+import { fetchSteamAvatar } from "@/lib/steam";
 import {
   fetchSubscriptionSnapshot,
   getSupabaseAdmin,
@@ -232,21 +233,7 @@ export default async function AccountPage({ searchParams }: PageProps) {
           profileAlias = player.current_alias ?? null;
           profileCountry = player.country ?? null;
 
-          // Fetch Steam avatar if available
-          if (player.steam_id64) {
-            const { fetchSteamSummaryByProfile } = await import("@/lib/steam");
-            const summary = await fetchSteamSummaryByProfile(
-              player.profile_id,
-              player.steam_id64
-            );
-            if (summary) {
-              profileAvatarUrl =
-                summary.avatarFull ??
-                summary.avatarMedium ??
-                summary.avatar ??
-                null;
-            }
-          }
+          profileAvatarUrl = await fetchSteamAvatar(player.steam_id64);
         }
       }
 

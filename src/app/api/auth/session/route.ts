@@ -7,7 +7,7 @@ import {
   isStripeSubscriptionActive,
 } from "@/lib/premium/subscription-server";
 import { getLevelFromXP } from "@/lib/xp-levels";
-import { fetchSteamSummaryByProfile } from "@/lib/steam";
+import { fetchSteamAvatar } from "@/lib/steam";
 
 export const dynamic = "force-dynamic";
 
@@ -125,20 +125,8 @@ export async function GET() {
           if (playerError) {
             console.error("[auth] failed to fetch linked profile", playerError);
           } else if (player) {
-            let steamId64 = player.steam_id64 ?? null;
-            let avatarUrl: string | null = null;
-
-            if (steamId64) {
-              const summary = await fetchSteamSummaryByProfile(player.profile_id, steamId64);
-
-              if (summary) {
-                avatarUrl =
-                  summary.avatarFull ??
-                  summary.avatarMedium ??
-                  summary.avatar ??
-                  null;
-              }
-            }
+            const steamId64 = player.steam_id64 ?? null;
+            const avatarUrl = await fetchSteamAvatar(steamId64);
 
             profile = {
               profileId: player.profile_id,

@@ -1,70 +1,25 @@
-const RELIC_API_BASE = "https://dow-api.reliclink.com";
+// Steam Community mini profiles use the 32-bit account ID within a public SteamID64.
+const PUBLIC_STEAM_ID_BASE = BigInt("76561197960265728");
 
-type SteamSummary = {
-  steamId: string | null;
-  personaName: string | null;
-  avatar: string | null;
-  avatarMedium: string | null;
-  avatarFull: string | null;
-};
+export async function fetchSteamAvatar(steamId64: string | null | undefined): Promise<string | null> {
+  const id = steamId64?.trim();
+  if (!id || !/^\d{17}$/.test(id)) return null;
 
-const buildProfileName = (steamId: string) => `/steam/${steamId}`;
-
-const encodeProfileNames = (profileNames: string[]) =>
-  encodeURIComponent(JSON.stringify(profileNames));
-
-export async function fetchSteamSummaryByProfile(
-  profileId: number | string,
-  steamId64: string | null | undefined,
-): Promise<SteamSummary | null> {
-  const trimmedSteamId = steamId64?.trim();
-
-  if (!trimmedSteamId) {
-    return null;
-  }
-
-  const profileIdStr = String(profileId).trim();
-  if (!profileIdStr) {
-    return null;
-  }
-
-  const profileNamesParam = encodeProfileNames([buildProfileName(trimmedSteamId)]);
-  const url = `${RELIC_API_BASE}/community/external/proxysteamuserrequest?title=dow1-de&request=/ISteamUser/GetPlayerSummaries/v0002/&profile_ids=${profileIdStr}&profileNames=${profileNamesParam}`;
+  const accountId = BigInt(id) - PUBLIC_STEAM_ID_BASE;
+  if (accountId <= BigInt(0) || accountId > BigInt(0xffffffff)) return null;
 
   try {
-    const response = await fetch(url, {
-      cache: "no-store",
-      headers: {
-        "User-Agent": "dow-leaderboards/1.0",
-      },
+    const response = await fetch(`https://steamcommunity.com/miniprofile/${accountId}/json`, {
+      cache: "force-cache",
+      next: { revalidate: 3600 },
+      signal: AbortSignal.timeout(3000),
     });
+    if (!response.ok) return null;
 
-    if (!response.ok) {
-      throw new Error(`Steam summary request failed with ${response.status}`);
-    }
-
-    const data = await response.json();
-    const players = data?.steamResults?.response?.players;
-
-    if (!Array.isArray(players) || players.length === 0) {
-      return null;
-    }
-
-    const player = players[0] ?? null;
-
-    if (!player) {
-      return null;
-    }
-
-    return {
-      steamId: typeof player.steamid === "string" ? player.steamid : null,
-      personaName: typeof player.personaname === "string" ? player.personaname : null,
-      avatar: typeof player.avatar === "string" ? player.avatar : null,
-      avatarMedium: typeof player.avatarmedium === "string" ? player.avatarmedium : null,
-      avatarFull: typeof player.avatarfull === "string" ? player.avatarfull : null,
-    };
-  } catch (error) {
-    console.warn("[steam] failed to fetch summary", error);
+    const profile = await response.json();
+    const avatar = profile?.avatar_url;
+    return typeof avatar === "string" && avatar.startsWith("https://") ? avatar : null;
+  } catch {
     return null;
   }
 }
